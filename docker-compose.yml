@@ -1,0 +1,50 @@
+name: vyshbuild
+
+services:
+  store:
+    build:
+      context: .
+      args:
+        SERVICE: store
+    environment:
+      LISTEN_ADDR: ":8081"
+      ARTIFACT_DIR: /data/app
+    volumes:
+      - artifacts:/data
+
+  analyze:
+    build:
+      context: .
+      args:
+        SERVICE: analyze
+    environment:
+      LISTEN_ADDR: ":8082"
+      STORE_URL: http://store:8081
+      REPORT_DIR: /data/app
+    depends_on:
+      - store
+    volumes:
+      - reports:/data
+
+  gateway:
+    build:
+      context: .
+      args:
+        SERVICE: gateway
+    environment:
+      LISTEN_ADDR: ":8080"
+      STORE_URL: http://store:8081
+      ANALYZE_URL: http://analyze:8082
+      SUBMISSION_DIR: /data/app
+    depends_on:
+      - store
+      - analyze
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - submissions:/data
+
+volumes:
+  artifacts:
+  reports:
+  submissions:

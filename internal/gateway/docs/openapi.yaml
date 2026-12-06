@@ -1,0 +1,234 @@
+openapi: 3.1.0
+info:
+  title: ВышBuild API
+  version: 1.0.0
+  description: Публичный API для сдачи работ и просмотра результатов эвристической проверки.
+servers:
+  - url: /
+paths:
+  /submissions:
+    post:
+      summary: Сдать работу и дождаться отчёта
+      operationId: createSubmission
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [student_id, assignment_id, file]
+              properties:
+                student_id:
+                  type: string
+                  example: student-1
+                assignment_id:
+                  type: string
+                  example: hw3
+                file:
+                  type: string
+                  format: binary
+                  description: Одиночный исходник или ZIP до 16 МиБ. Пустой файл получает отрицательный отчёт.
+      responses:
+        '201':
+          description: Сдача записана и отчёт сформирован, включая неуспешную проверку
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL отдельного отчёта
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          description: Превышен лимит загрузки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /submissions/{id}/report:
+    parameters:
+      - $ref: '#/components/parameters/SubmissionID'
+    get:
+      summary: Получить отдельный отчёт
+      operationId: getSubmissionReport
+      responses:
+        '200':
+          $ref: '#/components/responses/SubmissionResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /submissions/{id}/analyze:
+    parameters:
+      - $ref: '#/components/parameters/SubmissionID'
+    post:
+      summary: Повторить анализ сохранённой сдачи
+      description: Если отчёт уже есть, возвращает сохранённый результат.
+      operationId: retrySubmissionAnalysis
+      responses:
+        '200':
+          $ref: '#/components/responses/SubmissionResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /assignments/{assignment_id}/reports:
+    get:
+      summary: Получить сводку по заданию
+      operationId: listAssignmentReports
+      parameters:
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: hw3
+      responses:
+        '200':
+          description: Сдачи по заданию, включая сдачи, для которых пока нет отчёта
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignment_id, submissions]
+                properties:
+                  assignment_id:
+                    type: string
+                  submissions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SubmissionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+components:
+  parameters:
+    SubmissionID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9a-f]{32}$'
+  responses:
+    SubmissionResult:
+      description: Сохранённая сдача и её отчёт
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SubmissionResult'
+    BadRequest:
+      description: Некорректные параметры запроса
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Сдача или её отчёт отсутствует
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: Ошибка локального хранилища Gateway
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: Ошибка Store или Analyze. Если сдача записана, ответ содержит submission_id.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Timeout:
+      description: Истёк таймаут зависимого сервиса. Если сдача записана, ответ содержит submission_id.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    SubmissionResult:
+      type: object
+      required: [submission, report]
+      properties:
+        submission:
+          $ref: '#/components/schemas/Submission'
+        report:
+          anyOf:
+            - $ref: '#/components/schemas/Report'
+            - type: 'null'
+          description: Сводка возвращает null для сдачи без отчёта.
+    Submission:
+      type: object
+      required: [id, student_id, assignment_id, artifact_id, filename, size_bytes, submitted_at]
+      properties:
+        id:
+          type: string
+        student_id:
+          type: string
+        assignment_id:
+          type: string
+        artifact_id:
+          type: string
+        filename:
+          type: string
+        size_bytes:
+          type: integer
+          minimum: 0
+        submitted_at:
+          type: string
+          format: date-time
+    Report:
+      type: object
+      required: [submission_id, assignment_id, artifact_id, filename, status, success, details, checked_at]
+      properties:
+        submission_id:
+          type: string
+        assignment_id:
+          type: string
+        artifact_id:
+          type: string
+        filename:
+          type: string
+        status:
+          type: string
+          enum: [passed, failed]
+        success:
+          type: boolean
+        details:
+          type: string
+        checked_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        submission_id:
+          type: string
+          description: ID ранее сохранённой сдачи, если его можно использовать для повторного анализа.

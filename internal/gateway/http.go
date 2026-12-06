@@ -34,6 +34,7 @@ func NewHandler(storeURL, analyzeURL, directory string, client *http.Client) htt
 		submissions: submissionFiles{directory: directory},
 	}
 	mux := http.NewServeMux()
+	serveDocs(mux)
 	mux.HandleFunc("POST /submissions", g.submit)
 	mux.HandleFunc("POST /submissions/{id}/analyze", g.retryAnalysis)
 	mux.HandleFunc("GET /submissions/{id}/report", g.getReport)
