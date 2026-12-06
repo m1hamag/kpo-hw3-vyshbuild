@@ -23,6 +23,7 @@ paths:
                   example: student-1
                 assignment_id:
                   type: string
+                  description: Идентификатор задания. Значения . и .. зарезервированы.
                   example: hw3
                 file:
                   type: string

@@ -46,14 +46,14 @@ func TestSubmissionWorkflow(t *testing.T) {
 	directory := t.TempDir()
 	handler := NewHandler("http://store", "http://analyze", directory, client)
 
-	submit := func(filename, contents string, want int) *httptest.ResponseRecorder {
+	submit := func(t *testing.T, assignment, filename, contents string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		var buf bytes.Buffer
 		form := multipart.NewWriter(&buf)
 		if err := form.WriteField("student_id", "student-1"); err != nil {
 			t.Fatal(err)
 		}
-		if err := form.WriteField("assignment_id", "ДЗ-3"); err != nil {
+		if err := form.WriteField("assignment_id", assignment); err != nil {
 			t.Fatal(err)
 		}
 		part, err := form.CreateFormFile("file", filename)
@@ -71,25 +71,25 @@ func TestSubmissionWorkflow(t *testing.T) {
 		return checkResponse(t, handler, r, want)
 	}
 
-	readResult := func(w *httptest.ResponseRecorder) submissionResult {
+	readResult := func(t *testing.T, w *httptest.ResponseRecorder) submissionResult {
 		t.Helper()
 		var result submissionResult
 		decodeResponse(t, w, &result)
 		return result
 	}
 
-	success := readResult(submit("main.go", "package main", http.StatusCreated))
+	success := readResult(t, submit(t, "ДЗ-3", "main.go", "package main", http.StatusCreated))
 	if success.Report == nil || !success.Report.Success || success.Submission.StudentID != "student-1" {
 		t.Fatalf("successful submission: %+v", success)
 	}
-	failed := readResult(submit("main.go", "", http.StatusCreated))
+	failed := readResult(t, submit(t, "ДЗ-3", "main.go", "", http.StatusCreated))
 	if failed.Report == nil || failed.Report.Success || failed.Report.Status != "failed" {
 		t.Fatalf("failed check: %+v", failed)
 	}
 
 	delete(routes, "store")
 	var unavailable map[string]string
-	decodeResponse(t, submit("main.go", "package main", http.StatusBadGateway), &unavailable)
+	decodeResponse(t, submit(t, "ДЗ-3", "main.go", "package main", http.StatusBadGateway), &unavailable)
 	if unavailable["submission_id"] != "" || unavailable["error"] == "" {
 		t.Fatalf("store outage response: %v", unavailable)
 	}
@@ -97,7 +97,7 @@ func TestSubmissionWorkflow(t *testing.T) {
 
 	delete(routes, "analyze")
 	var interrupted map[string]string
-	decodeResponse(t, submit("main.go", "package main", http.StatusBadGateway), &interrupted)
+	decodeResponse(t, submit(t, "ДЗ-3", "main.go", "package main", http.StatusBadGateway), &interrupted)
 	pendingID := interrupted["submission_id"]
 	if pendingID == "" || interrupted["error"] == "" {
 		t.Fatalf("analysis outage response: %v", interrupted)
@@ -137,15 +137,34 @@ func TestSubmissionWorkflow(t *testing.T) {
 	pendingURL := "/submissions/" + pendingID
 	checkResponse(t, handler, httptest.NewRequest("GET", pendingURL+"/report", nil), http.StatusNotFound)
 	for range 2 {
-		result := readResult(checkResponse(t, handler, httptest.NewRequest("POST", pendingURL+"/analyze", nil), http.StatusOK))
+		result := readResult(t, checkResponse(t, handler, httptest.NewRequest("POST", pendingURL+"/analyze", nil), http.StatusOK))
 		if result.Report == nil || !result.Report.Success {
 			t.Fatalf("retry result: %+v", result)
 		}
 	}
-	got := readResult(checkResponse(t, handler, httptest.NewRequest("GET", pendingURL+"/report", nil), http.StatusOK))
+	got := readResult(t, checkResponse(t, handler, httptest.NewRequest("GET", pendingURL+"/report", nil), http.StatusOK))
 	if got.Report == nil || got.Report.SubmissionID != pendingID {
 		t.Fatalf("stored report: %+v", got)
 	}
+
+	t.Run("upload limit with writable temporary directory", func(t *testing.T) {
+		t.Setenv("TMPDIR", t.TempDir())
+		atLimit := readResult(t, submit(t, "limits", "large.go", strings.Repeat("x", maxArtifactSize), http.StatusCreated))
+		if atLimit.Submission.SizeBytes != maxArtifactSize || atLimit.Report == nil || !atLimit.Report.Success {
+			t.Fatalf("file at upload limit: %+v", atLimit)
+		}
+		submit(t, "limits", "large.go", strings.Repeat("x", maxArtifactSize+1), http.StatusRequestEntityTooLarge)
+	})
+
+	t.Run("reserved assignment IDs", func(t *testing.T) {
+		for _, id := range []string{".", "..", " . "} {
+			var response map[string]string
+			decodeResponse(t, submit(t, id, "main.go", "package main", http.StatusBadRequest), &response)
+			if response["error"] != "assignment_id cannot be . or .." {
+				t.Errorf("assignment %q: unexpected error %q", id, response["error"])
+			}
+		}
+	})
 }
 
 func checkResponse(t *testing.T, handler http.Handler, r *http.Request, want int) *httptest.ResponseRecorder {

@@ -63,6 +63,10 @@ func (g gateway) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "provide student_id, assignment_id and one named file", "")
 		return
 	}
+	if assignment == "." || assignment == ".." {
+		fail(w, http.StatusBadRequest, "assignment_id cannot be . or ..", "")
+		return
+	}
 	header := files[0]
 	if header.Size > maxArtifactSize {
 		fail(w, http.StatusRequestEntityTooLarge, "upload exceeds 16 MiB", "")
