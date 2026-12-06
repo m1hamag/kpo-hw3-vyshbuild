@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Отчёты по заданию · ВышBuild</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #172641; background: #f3f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #172641; color: white; }
+    .wrap { width: min(100% - 2rem, 70rem); margin-inline: auto; }
+    header .wrap { display: flex; justify-content: space-between; align-items: center; padding-block: 1.15rem; }
+    header a { color: #d9e8ff; }
+    main { padding-block: clamp(2rem, 7vw, 4.5rem); }
+    h1 { font-size: clamp(1.7rem, 5vw, 2.8rem); margin: 0 0 1.5rem; }
+    form { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; margin-bottom: 1.75rem; }
+    .field { display: grid; gap: .4rem; width: min(100%, 20rem); }
+    label { font-weight: 650; }
+    input, button { font: inherit; border-radius: .45rem; padding: .65rem .8rem; }
+    input { color: inherit; border: 1px solid #8191a7; background: white; min-width: 0; }
+    button { cursor: pointer; border: 1px solid #16645f; background: #16645f; color: white; font-weight: 650; }
+    a:focus-visible, input:focus-visible, button:focus-visible { outline: 3px solid #347ac5; outline-offset: 3px; }
+    .message, .table-wrap { background: white; border: 1px solid #d4deeb; border-radius: .65rem; }
+    .message { padding: 1rem; }
+    .error { background: #fff0ed; color: #852f26; border-color: #e7a49c; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; text-align: left; }
+    caption { padding: 1rem; text-align: left; font-weight: 650; }
+    th, td { padding: .85rem 1rem; border-top: 1px solid #e1e8f0; vertical-align: top; overflow-wrap: anywhere; }
+    th { background: #eaf0f7; font-size: .875rem; }
+    time { white-space: nowrap; }
+    .status { display: inline-block; padding: .22rem .5rem; border-radius: .35rem; font-size: .88rem; font-weight: 650; white-space: nowrap; }
+    .passed { color: #175c42; background: #dcf3e7; }
+    .failed { color: #852f26; background: #fde5e1; }
+    .pending { color: #6d4b12; background: #fff1d0; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <strong>ВышBuild</strong>
+      <a href="/swagger">Swagger API</a>
+    </div>
+  </header>
+  <main class="wrap">
+    <h1>Отчёты по заданию</h1>
+    <form action="/reports" method="get">
+      <div class="field">
+        <label for="assignment">ID задания</label>
+        <input id="assignment" name="assignment_id" value="{{.Assignment}}" placeholder="hw3" required>
+      </div>
+      <button type="submit">Показать отчёты</button>
+    </form>
+    {{if .Error}}
+      <p class="message error" role="alert">{{.Error}}</p>
+    {{else if .Queried}}
+      {{if .Rows}}
+        <div class="table-wrap" role="region" aria-label="Сдачи по заданию" tabindex="0">
+          <table>
+            <caption>Сдачи по заданию {{.Assignment}}</caption>
+            <thead>
+              <tr><th scope="col">Студент</th><th scope="col">Файл</th><th scope="col">Время сдачи (UTC)</th><th scope="col">Статус</th><th scope="col">Детали проверки</th></tr>
+            </thead>
+            <tbody>
+              {{range .Rows}}
+                <tr>
+                  <td>{{.Submission.StudentID}}</td>
+                  <td>{{.Submission.Filename}}</td>
+                  <td><time datetime="{{.Submission.SubmittedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Submission.SubmittedAt.UTC.Format "02.01.2006 15:04"}}</time></td>
+                  <td>
+                    {{if not .Report}}<span class="status pending">Отчёт ещё не готов</span>
+                    {{else if .Report.Success}}<span class="status passed">Пройдено</span>
+                    {{else}}<span class="status failed">Не пройдено</span>{{end}}
+                  </td>
+                  <td>{{if .Report}}{{.Report.Details}}{{else}}—{{end}}</td>
+                </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+      {{else}}
+        <p class="message">По заданию «{{.Assignment}}» пока нет сдач.</p>
+      {{end}}
+    {{end}}
+  </main>
+</body>
+</html>

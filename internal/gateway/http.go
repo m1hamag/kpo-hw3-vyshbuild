@@ -39,6 +39,7 @@ func NewHandler(storeURL, analyzeURL, directory string, client *http.Client) htt
 	mux.HandleFunc("POST /submissions/{id}/analyze", g.retryAnalysis)
 	mux.HandleFunc("GET /submissions/{id}/report", g.getReport)
 	mux.HandleFunc("GET /assignments/{assignment_id}/reports", g.assignmentReports)
+	mux.HandleFunc("GET /reports", g.reportsPage)
 	return mux
 }
 
@@ -131,15 +132,28 @@ func (g gateway) assignmentReports(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid assignment_id", "")
 		return
 	}
+	items, source, err := g.collectReports(r.Context(), assignment)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, struct {
+			AssignmentID string             `json:"assignment_id"`
+			Submissions  []submissionResult `json:"submissions"`
+		}{assignment, items})
+	case source == "analyze":
+		backendError(w, source, err, "")
+	default:
+		internalError(w, err)
+	}
+}
+
+func (g gateway) collectReports(ctx context.Context, assignment string) ([]submissionResult, string, error) {
 	submissions, err := g.submissions.list(assignment)
 	if err != nil {
-		internalError(w, err)
-		return
+		return nil, "gateway", err
 	}
-	reports, err := g.analyze.list(r.Context(), assignment)
+	reports, err := g.analyze.list(ctx, assignment)
 	if err != nil {
-		backendError(w, "analyze", err, "")
-		return
+		return nil, "analyze", err
 	}
 	byID := make(map[string]*report, len(reports))
 	for i := range reports {
@@ -149,10 +163,7 @@ func (g gateway) assignmentReports(w http.ResponseWriter, r *http.Request) {
 	for _, sub := range submissions {
 		items = append(items, submissionResult{Submission: sub, Report: byID[sub.ID]})
 	}
-	writeJSON(w, http.StatusOK, struct {
-		AssignmentID string             `json:"assignment_id"`
-		Submissions  []submissionResult `json:"submissions"`
-	}{assignment, items})
+	return items, "", nil
 }
 
 func (g gateway) findSubmission(w http.ResponseWriter, r *http.Request) (submission, bool) {
@@ -192,11 +203,15 @@ func validID(id string) bool {
 
 func backendError(w http.ResponseWriter, service string, err error, id string) {
 	log.Printf("%s request failed: %v", service, err)
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, backendStatus(http.StatusGatewayTimeout)) {
+	if backendTimedOut(err) {
 		fail(w, http.StatusGatewayTimeout, service+" timed out", id)
 		return
 	}
 	fail(w, http.StatusBadGateway, service+" unavailable or returned an error", id)
+}
+
+func backendTimedOut(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, backendStatus(http.StatusGatewayTimeout))
 }
 
 func internalError(w http.ResponseWriter, err error) {

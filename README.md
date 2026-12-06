@@ -15,6 +15,10 @@ docker compose up --build
 CSS и JavaScript с jsDelivr. Спецификация [OpenAPI](http://localhost:8080/openapi.yaml)
 и сам API доступны локально.
 
+На [странице отчётов](http://localhost:8080/reports) введите ID задания.
+Для примера из README подойдёт `hw3`. Страница покажет статусы и причины
+проверок по всем сдачам.
+
 Для остановки нужно выполнить `docker compose down`. Файлы, отчёты и сведения о
 сдачах сохраняются в трёх отдельных именованных томах Docker.
 

@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"vyshbuild/internal/analyze"
@@ -103,6 +104,11 @@ func TestSubmissionWorkflow(t *testing.T) {
 	}
 	summaryURL := "/assignments/%D0%94%D0%97-3/reports"
 	checkResponse(t, handler, httptest.NewRequest("GET", summaryURL, nil), http.StatusBadGateway)
+	pageURL := "/reports?assignment_id=%D0%94%D0%97-3"
+	page := checkResponse(t, handler, httptest.NewRequest("GET", pageURL, nil), http.StatusBadGateway)
+	if !strings.Contains(page.Body.String(), "Сервис анализа сейчас недоступен") {
+		t.Fatal("report page did not explain the analysis service outage")
+	}
 
 	routes["analyze"] = analyzeHandler
 	handler = NewHandler("http://store", "http://analyze", directory, client)
@@ -113,6 +119,19 @@ func TestSubmissionWorkflow(t *testing.T) {
 	decodeResponse(t, checkResponse(t, handler, httptest.NewRequest("GET", summaryURL, nil), http.StatusOK), &summary)
 	if len(summary.Submissions) != 3 || summary.Submissions[2].Submission.ID != pendingID || summary.Submissions[2].Report != nil {
 		t.Fatalf("unexpected summary: %+v", summary)
+	}
+
+	checkResponse(t, handler, httptest.NewRequest("GET", "/reports", nil), http.StatusOK)
+	checkResponse(t, handler, httptest.NewRequest("GET", "/reports?assignment_id=", nil), http.StatusBadRequest)
+	page = checkResponse(t, handler, httptest.NewRequest("GET", pageURL, nil), http.StatusOK)
+	for _, text := range []string{"student-1", "main.go", "Пройдено", "Не пройдено", "Отчёт ещё не готов", "Файл пуст"} {
+		if !strings.Contains(page.Body.String(), text) {
+			t.Errorf("report page does not contain %q", text)
+		}
+	}
+	emptyPage := checkResponse(t, handler, httptest.NewRequest("GET", "/reports?assignment_id=%3Cb%3E", nil), http.StatusOK)
+	if !strings.Contains(emptyPage.Body.String(), "«&lt;b&gt;» пока нет сдач") {
+		t.Error("report page did not escape the assignment ID or render the empty state")
 	}
 
 	pendingURL := "/submissions/" + pendingID
